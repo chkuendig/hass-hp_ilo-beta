@@ -1,4 +1,7 @@
 # Pinned: each plugin release pins an exact Home Assistant version.
 # Bump together with the HA version you want to test against.
 pytest-homeassistant-custom-component==0.13.375
+# Same as Home Assistant 2026.10.4's package constraints; newer releases drop
+# habluetooth.util.recover_adapter, which the plugin's fixtures patch.
+habluetooth==7.1.2
 python-hpilo==4.4.3
