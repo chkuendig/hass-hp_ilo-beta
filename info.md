@@ -25,6 +25,10 @@ _Custom component to integrate HP iLO servers with Home Assistant._
 
 iLO servers can be automatically discovered via SSDP if discovery is enabled in the iLO admin interface.
 
+## How it talks to iLO
+
+iLO logs every login in its event log, and RIBCL logs in on every request, so polling it every minute pushed real events out of the event log within hours. This integration uses one Redfish session that logs in once and is reused. Only the power-on time is still read over RIBCL, once a day. iLOs without Redfish (iLO 3, old iLO 4 firmware) fall back to RIBCL.
+
 ## Configuration
 
 Configuration is done in the UI. You will need:

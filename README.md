@@ -75,7 +75,7 @@ The following power control entities are **disabled by default** because they ca
 | **Power Button** | Simulates a short press of the physical power button (graceful shutdown when on, power on when off) |
 | **Power Button Hold (Force Off)** | Simulates holding the power button - forces immediate hard power off. ⚠️ Can cause data loss! |
 | **Reset Server** | Performs a warm reboot of the server |
-| **Server Power Control** (switch) | Turn server on/off via `set_host_power()` |
+| **Server Power Control** (switch) | Turn the server on, or off with a power button press (graceful shutdown) |
 
 To enable these entities:
 1. Go to **Settings** → **Devices & Services** → **HP iLO**
@@ -90,6 +90,16 @@ The integration uses Home Assistant's `DataUpdateCoordinator` pattern for effici
 - All data is fetched in a single update cycle (every 60 seconds)
 - All entities share the same cached data
 - No redundant API calls - temperatures, fans, power status all updated together
+
+## How the integration talks to iLO
+
+iLO writes every login and logout to its event log. Over RIBCL (the XML interface of python-hpilo) every request is a separate login, so polling every minute filled the iLO 4 event log (281 entries) within about two hours and pushed real events, such as power faults, out of it.
+
+The integration therefore uses **Redfish with one session**: it logs in once, reuses the session token for every update and logs in again only when iLO rejects it (for example after an iLO reset). The session is deleted when the integration is unloaded or Home Assistant stops. Power actions use the Redfish `ComputerSystem.Reset` action: the power button is `PushPowerButton`, holding it is `ForceOff`, reset is `ForceRestart`.
+
+- **Power-on time** has no Redfish equivalent. It is read over RIBCL once a day, which adds one login/logout to the event log per day.
+- **iLOs without Redfish** (iLO 3, iLO 4 before firmware 2.00) fall back to RIBCL for everything and keep filling the event log. A warning is logged at startup.
+- Servers without a power meter (e.g. MicroServer Gen8) report 0 W; no power or energy sensors are created for them.
 
 ## Tests
 

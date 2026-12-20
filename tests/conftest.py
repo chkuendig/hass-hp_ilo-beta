@@ -32,9 +32,23 @@ def skip_notifications_fixture():
         yield
 
 
-# This fixture mocks the hpilo.Ilo class for successful connections
+# Pretend the iLO has no Redfish service, so the RIBCL code path is used.
+@pytest.fixture(name="no_redfish")
+def no_redfish_fixture():
+    """Make the Redfish availability check return False."""
+    with patch(
+        "custom_components.hp_ilo.coordinator.async_redfish_available",
+        return_value=False,
+    ), patch(
+        "custom_components.hp_ilo.config_flow.async_redfish_available",
+        return_value=False,
+    ):
+        yield
+
+
+# This fixture mocks the hpilo.Ilo class for successful connections (RIBCL)
 @pytest.fixture(name="mock_hpilo")
-def mock_hpilo_fixture():
+def mock_hpilo_fixture(no_redfish):
     """Mock hpilo.Ilo client."""
     with patch("hpilo.Ilo") as mock_ilo_class:
         mock_ilo = MagicMock()
@@ -48,7 +62,7 @@ def mock_hpilo_fixture():
 
 # This fixture mocks hpilo.Ilo for authentication failures
 @pytest.fixture(name="mock_hpilo_auth_error")
-def mock_hpilo_auth_error_fixture():
+def mock_hpilo_auth_error_fixture(no_redfish):
     """Mock hpilo.Ilo client with authentication error."""
     with patch("hpilo.Ilo") as mock_ilo_class:
         mock_ilo_class.side_effect = hpilo.IloLoginFailed("Invalid credentials")
@@ -57,7 +71,7 @@ def mock_hpilo_auth_error_fixture():
 
 # This fixture mocks hpilo.Ilo for connection errors
 @pytest.fixture(name="mock_hpilo_connection_error")
-def mock_hpilo_connection_error_fixture():
+def mock_hpilo_connection_error_fixture(no_redfish):
     """Mock hpilo.Ilo client with connection error."""
     with patch("hpilo.Ilo") as mock_ilo_class:
         mock_ilo_class.side_effect = hpilo.IloCommunicationError("Cannot connect")

@@ -3,8 +3,6 @@ from __future__ import annotations
 
 import logging
 
-import hpilo
-
 from homeassistant.components.switch import SwitchDeviceClass, SwitchEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -49,7 +47,11 @@ async def async_setup_entry(
     switches = []
 
     # Add power switch if power status is available
-    if coordinator.data and coordinator.data.power_status is not None:
+    # Over Redfish the power state is always available (it may be unknown
+    # for a moment, e.g. while the server resets).
+    if coordinator.redfish is not None or (
+        coordinator.data and coordinator.data.power_status is not None
+    ):
         _LOGGER.info("Adding switch for Server Power Control")
         switches.append(
             HpIloPowerSwitch(
@@ -66,7 +68,6 @@ class HpIloPowerSwitch(CoordinatorEntity[HpIloDataUpdateCoordinator], SwitchEnti
     """Switch for HP iLO server power control.
     
     This switch allows turning the server on and off via iLO.
-    Uses set_host_power() to control power state.
     
     Note: This entity is disabled by default as it can be destructive
     (e.g., if Home Assistant is running on the same machine).
@@ -98,40 +99,12 @@ class HpIloPowerSwitch(CoordinatorEntity[HpIloDataUpdateCoordinator], SwitchEnti
 
     async def async_turn_on(self, **kwargs) -> None:
         """Turn on the server."""
-        if not self.coordinator.data or not self.coordinator.data.ilo:
-            _LOGGER.error("No iLO connection available")
-            return
-            
-        try:
-            await self.hass.async_add_executor_job(
-                self.coordinator.data.ilo.set_host_power,
-                True  # host_power=True to turn on
-            )
-            _LOGGER.info("Successfully powered on server")
-            # Request a refresh to update the state
-            await self.coordinator.async_request_refresh()
-        except (hpilo.IloError, hpilo.IloCommunicationError) as error:
-            _LOGGER.error("Failed to power on server: %s", error)
-            raise
+        await self.coordinator.async_set_power(True)
 
     async def async_turn_off(self, **kwargs) -> None:
         """Turn off the server.
-        
-        Note: This performs a graceful shutdown. For hard power off,
-        use the press_pwr_btn button or hold_pwr_btn method.
+
+        Note: This performs a graceful shutdown (a power button press). For a
+        hard power off, use the Power Button Hold button.
         """
-        if not self.coordinator.data or not self.coordinator.data.ilo:
-            _LOGGER.error("No iLO connection available")
-            return
-            
-        try:
-            await self.hass.async_add_executor_job(
-                self.coordinator.data.ilo.set_host_power,
-                False  # host_power=False to turn off
-            )
-            _LOGGER.info("Successfully powered off server")
-            # Request a refresh to update the state
-            await self.coordinator.async_request_refresh()
-        except (hpilo.IloError, hpilo.IloCommunicationError) as error:
-            _LOGGER.error("Failed to power off server: %s", error)
-            raise
+        await self.coordinator.async_set_power(False)

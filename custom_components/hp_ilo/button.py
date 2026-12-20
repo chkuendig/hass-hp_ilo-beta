@@ -3,8 +3,6 @@ from __future__ import annotations
 
 import logging
 
-import hpilo
-
 from homeassistant.components.button import ButtonEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -95,23 +93,7 @@ class HpIloPowerButton(ButtonEntity):
 
     async def async_press(self) -> None:
         """Press the power button."""
-        if not self.coordinator.data or not self.coordinator.data.ilo:
-            _LOGGER.error("No iLO connection available")
-            return
-            
-        try:
-            await self.hass.async_add_executor_job(
-                self.coordinator.data.ilo.press_pwr_btn
-            )
-            _LOGGER.info("Successfully pressed power button")
-            # Request a refresh to update the power state
-            await self.coordinator.async_request_refresh()
-        except (
-            hpilo.IloError,
-            hpilo.IloCommunicationError,
-        ) as error:
-            _LOGGER.error("Failed to press power button: %s", error)
-            raise
+        await self.coordinator.async_press_power_button()
 
 
 class HpIloPowerButtonHold(ButtonEntity):
@@ -146,23 +128,7 @@ class HpIloPowerButtonHold(ButtonEntity):
 
     async def async_press(self) -> None:
         """Press and hold the power button (force power off)."""
-        if not self.coordinator.data or not self.coordinator.data.ilo:
-            _LOGGER.error("No iLO connection available")
-            return
-            
-        try:
-            await self.hass.async_add_executor_job(
-                self.coordinator.data.ilo.hold_pwr_btn
-            )
-            _LOGGER.info("Successfully held power button (force off)")
-            # Request a refresh to update the power state
-            await self.coordinator.async_request_refresh()
-        except (
-            hpilo.IloError,
-            hpilo.IloCommunicationError,
-        ) as error:
-            _LOGGER.error("Failed to hold power button: %s", error)
-            raise
+        await self.coordinator.async_hold_power_button()
 
 
 class HpIloResetButton(ButtonEntity):
@@ -193,20 +159,4 @@ class HpIloResetButton(ButtonEntity):
 
     async def async_press(self) -> None:
         """Reset the server."""
-        if not self.coordinator.data or not self.coordinator.data.ilo:
-            _LOGGER.error("No iLO connection available")
-            return
-            
-        try:
-            await self.hass.async_add_executor_job(
-                self.coordinator.data.ilo.reset_server
-            )
-            _LOGGER.info("Successfully reset server")
-            # Request a refresh to update the state
-            await self.coordinator.async_request_refresh()
-        except (
-            hpilo.IloError,
-            hpilo.IloCommunicationError,
-        ) as error:
-            _LOGGER.error("Failed to reset server: %s", error)
-            raise
+        await self.coordinator.async_reset_server()

@@ -158,53 +158,37 @@ async def async_setup_entry(
     # Get initial data from coordinator
     data = coordinator.data
     
-    # Process health data for temperature and fan sensors
-    if data.health:
-        health = data.health
-        
-        # Temperature sensors
-        if 'temperature' in health:
-            for temp_sensor in health['temperature'].values():
-                if temp_sensor.get('status') != 'Not Installed':
-                    label = temp_sensor['label']
-                    _LOGGER.info("Adding sensor for Temperature Sensor %s", label)
-                    sensors.append(
-                        HpIloTemperatureSensor(
-                            coordinator=coordinator,
-                            entry=entry,
-                            device_info=device_info,
-                            sensor_label=label,
-                        )
-                    )
-        
-        # Fan sensors
-        if 'fans' in health:
-            for fan_sensor in health['fans'].values():
-                label = fan_sensor['label']
-                _LOGGER.info("Adding sensor for Fan %s", label)
-                sensors.append(
-                    HpIloFanSensor(
-                        coordinator=coordinator,
-                        entry=entry,
-                        device_info=device_info,
-                        sensor_label=label,
-                    )
-                )
-        
-        # Update device_info with firmware version
-        if 'firmware_information' in health:
-            fw_info = health['firmware_information']
-            if 'iLO' in fw_info:
-                device_info['sw_version'] = fw_info['iLO']
-    
-    # Process host data for device info
-    if data.host_data:
-        for smbios_value in data.host_data:
-            if smbios_value.get('type') == 0:  # BIOS Information
-                device_info['hw_version'] = f"{smbios_value.get('Family', '')} {smbios_value.get('Date', '')}"
-            if smbios_value.get('type') == 1:  # System Information
-                device_info['model'] = smbios_value.get('Product Name')
-    
+    # Temperature sensors
+    for label in data.temperatures:
+        _LOGGER.info("Adding sensor for Temperature Sensor %s", label)
+        sensors.append(
+            HpIloTemperatureSensor(
+                coordinator=coordinator,
+                entry=entry,
+                device_info=device_info,
+                sensor_label=label,
+            )
+        )
+
+    # Fan sensors
+    for label in data.fans:
+        _LOGGER.info("Adding sensor for Fan %s", label)
+        sensors.append(
+            HpIloFanSensor(
+                coordinator=coordinator,
+                entry=entry,
+                device_info=device_info,
+                sensor_label=label,
+            )
+        )
+
+    if data.firmware_version:
+        device_info["sw_version"] = data.firmware_version
+    if data.bios_version:
+        device_info["hw_version"] = data.bios_version
+    if data.model:
+        device_info["model"] = data.model
+
     # Power on time sensor
     if data.power_on_time is not None:
         _LOGGER.info("Adding sensor for Server Power On time")
@@ -297,20 +281,11 @@ class HpIloTemperatureSensor(CoordinatorEntity[HpIloDataUpdateCoordinator], Sens
     @property
     def native_value(self) -> float | None:
         """Return the current temperature."""
-        if not self.coordinator.data or not self.coordinator.data.health:
+        if not self.coordinator.data:
             return None
-        
-        temps = self.coordinator.data.health.get('temperature', {})
-        # Find sensor by label (dict is keyed by index, not label)
-        for sensor_data in temps.values():
-            if sensor_data.get('label') == self._sensor_label:
-                if 'currentreading' in sensor_data:
-                    # currentreading is typically a tuple like (25, 'Celsius')
-                    reading = sensor_data['currentreading']
-                    if isinstance(reading, (list, tuple)):
-                        reading = reading[0] if reading else None
-                    return _numeric_or_none(reading)
-        return None
+        return _numeric_or_none(
+            self.coordinator.data.temperatures.get(self._sensor_label)
+        )
 
 
 class HpIloFanSensor(CoordinatorEntity[HpIloDataUpdateCoordinator], SensorEntity):
@@ -338,20 +313,9 @@ class HpIloFanSensor(CoordinatorEntity[HpIloDataUpdateCoordinator], SensorEntity
     @property
     def native_value(self) -> int | None:
         """Return the current fan speed percentage."""
-        if not self.coordinator.data or not self.coordinator.data.health:
+        if not self.coordinator.data:
             return None
-        
-        fans = self.coordinator.data.health.get('fans', {})
-        # Find sensor by label (dict is keyed by index, not label)
-        for sensor_data in fans.values():
-            if sensor_data.get('label') == self._sensor_label:
-                if 'speed' in sensor_data:
-                    # speed is typically a tuple like (28, 'Percentage')
-                    speed = sensor_data['speed']
-                    if isinstance(speed, (list, tuple)):
-                        speed = speed[0] if speed else None
-                    return _numeric_or_none(speed)
-        return None
+        return _numeric_or_none(self.coordinator.data.fans.get(self._sensor_label))
 
 
 class HpIloPowerOnTimeSensor(CoordinatorEntity[HpIloDataUpdateCoordinator], SensorEntity):

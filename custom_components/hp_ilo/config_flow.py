@@ -3,6 +3,7 @@ import ipaddress
 import logging
 from urllib.parse import urlparse
 from functools import partial
+import aiohttp
 import voluptuous as vol
 import hpilo 
 
@@ -11,7 +12,15 @@ from homeassistant.helpers.service_info.ssdp import SsdpServiceInfo, ATTR_UPNP_F
 from homeassistant.config_entries import ConfigFlowResult
 from homeassistant.const import CONF_HOST, CONF_NAME, CONF_DESCRIPTION, ATTR_CONFIGURATION_URL, CONF_PORT, CONF_UNIQUE_ID, CONF_USERNAME, CONF_PASSWORD
 from .sensor import SENSOR_TYPES, DOMAIN
-from .coordinator import ILO_TIMEOUT
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from .coordinator import ILO_TIMEOUT, SYSTEM
+from .redfish import (
+    IloRedfishAuthError,
+    IloRedfishClient,
+    IloRedfishConnectionError,
+    IloRedfishError,
+    async_redfish_available,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -175,6 +184,45 @@ class HpIloFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
                     data=self.config,
                 )
 
+    async def _async_check_redfish_login(self, session, user_input):
+        """Log in over Redfish and delete the session again."""
+        client = IloRedfishClient(
+            session,
+            self.config[CONF_HOST],
+            int(self.config[CONF_PORT]),
+            user_input[CONF_USERNAME],
+            user_input[CONF_PASSWORD],
+            ILO_TIMEOUT,
+        )
+        try:
+            await client.async_get(SYSTEM)
+        finally:
+            await client.async_logout()
+
+    async def _async_check_ribcl_login(self, user_input):
+        """Log in over RIBCL (iLOs without Redfish)."""
+        # hpilo.Ilo() probes PATH for curl/openssl, so build it off the loop.
+        ilo = await self.hass.async_add_executor_job(
+            partial(
+                hpilo.Ilo,
+                hostname=self.config[CONF_HOST],
+                port=int(self.config[CONF_PORT]),
+                login=user_input[CONF_USERNAME],
+                password=user_input[CONF_PASSWORD],
+                timeout=ILO_TIMEOUT,
+            )
+        )
+        # Verify connection and get serial number for unique_id
+        host_data = await self.hass.async_add_executor_job(ilo.get_host_data)
+        # Extract serial number from host data for stable unique_id
+        # host_data is a list with one dict containing 'Serial Number' field
+        if host_data and len(host_data) > 0:
+            serial_number = host_data[0].get("Serial Number")
+            if serial_number:
+                # Use combination of host and serial number for unique_id
+                # This ensures uniqueness across network changes
+                self.config[CONF_UNIQUE_ID] = f"{self.config[CONF_HOST]}_{serial_number}"
+
     async def async_step_auth(self, user_input=None, errors=None):
         """Authenticate to the device."""
         device = self.device
@@ -182,35 +230,28 @@ class HpIloFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
 
         if user_input is not None:
             try:
-                # hpilo.Ilo() probes PATH for curl/openssl, so build it off the loop.
-                self.ilo = await self.hass.async_add_executor_job(
-                    partial(
-                        hpilo.Ilo,
-                        hostname=self.config[CONF_HOST],
-                        port=int(self.config[CONF_PORT]),
-                        login=user_input[CONF_USERNAME],
-                        password=user_input[CONF_PASSWORD],
-                        timeout=ILO_TIMEOUT,
-                    )
-                )
-                # Verify connection and get serial number for unique_id
-                host_data = await self.hass.async_add_executor_job(
-                    self.ilo.get_host_data
-                )
-                # Extract serial number from host data for stable unique_id
-                # host_data is a list with one dict containing 'Serial Number' field
-                if host_data and len(host_data) > 0:
-                    serial_number = host_data[0].get("Serial Number")
-                    if serial_number:
-                        # Use combination of host and serial number for unique_id
-                        # This ensures uniqueness across network changes
-                        self.config[CONF_UNIQUE_ID] = f"{self.config[CONF_HOST]}_{serial_number}"
-                
+                session = async_get_clientsession(self.hass, verify_ssl=False)
+                if await async_redfish_available(
+                    session, self.config[CONF_HOST], int(self.config[CONF_PORT]), ILO_TIMEOUT
+                ):
+                    await self._async_check_redfish_login(session, user_input)
+                else:
+                    await self._async_check_ribcl_login(user_input)
                 self.config[CONF_USERNAME] = user_input[CONF_USERNAME]
                 self.config[CONF_PASSWORD] = user_input[CONF_PASSWORD]
-               
                 return await self._async_get_entry()
-                
+            except IloRedfishAuthError as error:
+                _LOGGER.warning("Authentication failed for %s: %s", self.config[CONF_HOST], error)
+                errors_dict["base"] = "invalid_auth"
+            except IloRedfishConnectionError as error:
+                _LOGGER.warning("Communication error with %s: %s", self.config[CONF_HOST], error)
+                if isinstance(error.__cause__, (aiohttp.ClientConnectorDNSError, ValueError)):
+                    errors_dict["base"] = "invalid_host"
+                else:
+                    errors_dict["base"] = "cannot_connect"
+            except IloRedfishError as error:
+                _LOGGER.error("iLO error for %s: %s", self.config[CONF_HOST], error)
+                errors_dict["base"] = "unknown"
             except hpilo.IloLoginFailed as error:
                 _LOGGER.warning("Authentication failed for %s: %s", self.config[CONF_HOST], error)
                 errors_dict["base"] = "invalid_auth"

@@ -50,7 +50,11 @@ async def async_setup_entry(
     binary_sensors = []
 
     # Add power status binary sensor if power status is available
-    if coordinator.data and coordinator.data.power_status is not None:
+    # Over Redfish the power state is always available (it may be unknown
+    # for a moment, e.g. while the server resets).
+    if coordinator.redfish is not None or (
+        coordinator.data and coordinator.data.power_status is not None
+    ):
         _LOGGER.info("Adding binary sensor for Server Power Status")
         binary_sensors.append(
             HpIloPowerStatusBinarySensor(

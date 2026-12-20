@@ -10,9 +10,10 @@ from homeassistant.const import (
     CONF_PORT,
     CONF_SSL,
     CONF_VERIFY_SSL,
+    EVENT_HOMEASSISTANT_STOP,
     Platform,
 )
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Event, HomeAssistant
 
 from .coordinator import HpIloDataUpdateCoordinator
 
@@ -33,6 +34,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     
     # Store coordinator for all platforms to use
     hass.data[DOMAIN][entry.entry_id] = coordinator
+
+    # Unloading the entry shuts the coordinator down (and deletes the Redfish
+    # session); stopping Home Assistant does not unload entries, so do it here.
+    async def _async_stop(_: Event) -> None:
+        await coordinator.async_shutdown()
+
+    entry.async_on_unload(
+        hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, _async_stop)
+    )
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
